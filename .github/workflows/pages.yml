@@ -30,6 +30,11 @@ jobs:
           mkdir -p site extracted
           unzip -q CHESS_ARENA_GITHUB_PAGES.zip -d extracted
           cp -R extracted/CHESS_ARENA_GITHUB_PAGES/. site/
+          if [ -f updates/winter-cabin-1.8.patch.gz.b64 ]; then
+            base64 --decode updates/winter-cabin-1.8.patch.gz.b64 | gzip --decompress > /tmp/winter-cabin-1.8.patch
+            git apply --check --directory=site /tmp/winter-cabin-1.8.patch
+            git apply --directory=site /tmp/winter-cabin-1.8.patch
+          fi
           test -f site/index.html
 
       - name: Configure GitHub Pages
