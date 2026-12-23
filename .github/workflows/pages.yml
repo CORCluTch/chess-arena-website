@@ -16,19 +16,25 @@ concurrency:
 
 jobs:
   deploy:
+    timeout-minutes: 10
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
     runs-on: ubuntu-latest
     steps:
       - name: Check out repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # actions/checkout v4
+        with:
+          persist-credentials: false
 
       - name: Extract game files
+        shell: bash
         run: |
           set -euo pipefail
           mkdir -p site extracted
-          if [ -f CHESS_ARENA_GITHUB_PAGES_1_8.zip ]; then
+          if [ -f CHESS_ARENA_GITHUB_PAGES_SECURITY_1_7.zip ]; then
+            PACKAGE=CHESS_ARENA_GITHUB_PAGES_SECURITY_1_7.zip
+          elif [ -f CHESS_ARENA_GITHUB_PAGES_1_8.zip ]; then
             PACKAGE=CHESS_ARENA_GITHUB_PAGES_1_8.zip
           else
             PACKAGE=CHESS_ARENA_GITHUB_PAGES.zip
@@ -37,14 +43,41 @@ jobs:
           cp -R extracted/CHESS_ARENA_GITHUB_PAGES/. site/
           test -f site/index.html
 
+      - name: Validate secure build
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ -f site/security.js ]; then
+            for file in site/*.js site/engine/*.js; do
+              node --input-type=module --check < "$file"
+            done
+            node --input-type=module <<'NODE'
+          import assert from 'node:assert/strict';
+          import { normalizeConfig, normalizeSettings, normalizeStats, normalizeSavedSnapshot, parseStoredJson } from './site/security.js';
+          const config = normalizeConfig({board:'<script>',pieces:'carbon'});
+          assert.deepEqual(config,{board:'hologram',pieces:'carbon'});
+          assert.equal(normalizeSettings({volume:9999}).volume,100);
+          assert.equal(normalizeStats({elo:1e99,secret:'x'}).elo,10000);
+          assert.equal('secret' in normalizeStats({secret:'x'}),false);
+          assert.equal(normalizeSavedSnapshot({mode:'ai',game:{moves:['<script>']}}),null);
+          assert.equal(parseStoredJson('x'.repeat(300000),{}).ok,undefined);
+          console.log('Security smoke tests passed.');
+          NODE
+            grep -q "textContent=item.opponent" site/app.js
+            grep -q "Content-Security-Policy" site/index.html
+            grep -q "redirect: 'error'" site/engine/stockfish-engine.js
+          else
+            echo "Legacy build detected; client security smoke tests are skipped until the security ZIP is uploaded."
+          fi
+
       - name: Configure GitHub Pages
-        uses: actions/configure-pages@v5
+        uses: actions/configure-pages@983d7736d9b0ae728b81ab479565c72886d7745b # actions/configure-pages v5
 
       - name: Upload Pages artifact
-        uses: actions/upload-pages-artifact@v3
+        uses: actions/upload-pages-artifact@56afc609e74202658d3ffba0e8f6dda462b719fa # actions/upload-pages-artifact v3
         with:
           path: ./site
 
       - name: Deploy to GitHub Pages
         id: deployment
-        uses: actions/deploy-pages@v4
+        uses: actions/deploy-pages@d6db90164ac5ed86f2b6aed7e0febac5b3c0c03e # actions/deploy-pages v4
